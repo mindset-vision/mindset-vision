@@ -138,13 +138,13 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
         ctx.set_source_rgb(out_r, out_g, out_b)
 
         if self.outline_mode == "solid":
-            ctx.set_line_width(max(0.5, self.outline_scale))
+            ctx.set_line_width(min(1.0, self.outline_scale / 2.0))
             for ls in linestrings:
                 self._draw_path_to_cairo(ctx, ls)
                 ctx.stroke()
 
         elif self.outline_mode == "dashed":
-            ctx.set_line_width(max(0.5, self.outline_scale))
+            ctx.set_line_width(1.0)
             dash_len = max(1.0, self.outline_scale)
             dash_gap = max(1.0, self.outline_distance)
             ctx.set_dash([dash_len, dash_gap])
@@ -177,7 +177,7 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
 
         else:
             # Single element type outline (dotted, oriented_lines, oriented_shapes, asset_shape, text)
-            step = max(1.0, self.outline_distance)
+            step = max(1.0, self.outline_distance + self.outline_scale)
             asset_contour = self.load_asset_vector_contour(self.outline_asset_image)
 
             for ls in linestrings:
@@ -231,13 +231,10 @@ class ManipulatedOutlinesConfig(GeneratorConfig):
         default=None,
         metadata={"label": "input folder with line drawings / images"},
     )
-    object_longest_side: int = field(
-        default=200,
+    object_longest_side: int | float | None = field(
+        default=None,
         metadata={
-            "min": 50,
-            "max": 500,
-            "step": 10,
-            "label": "object longest side (px)",
+            "label": "object longest side in px (int) or ratio of canvas (float in (0.0, 1.0))",
         },
     )
     outline_mode: list = field(
@@ -310,7 +307,7 @@ def generate_all(config: ManipulatedOutlinesConfig):
     if config.linedrawing_input_folder is None:
         import mindset
         ROOT = Path(mindset.__file__).parent
-        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "cropped"
+        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "normal"
     else:
         linedrawing_input_folder = Path(config.linedrawing_input_folder)
 

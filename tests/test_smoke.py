@@ -152,3 +152,21 @@ def test_generate_manipulated_outlines(tmp_path):
     assert (out / "annotation.csv").exists()
     assert len(list(out.rglob("*.png"))) > 0
 
+
+def test_manipulated_outlines_canvas_scaling():
+    """verify shapes scale with canvas size by default, by ratio, or by explicit int."""
+    from mindset.generators.shape_recognition.manipulated_outlines import DrawManipulatedOutline
+
+    # Default None -> 0.9 ratio
+    ds_default = DrawManipulatedOutline(canvas_size=(400, 400))
+    assert ds_default.obj_longest_side == 360
+
+    # Float ratio in (0.0, 1.0)
+    ds_ratio = DrawManipulatedOutline(canvas_size=(400, 400), obj_longest_side=0.75)
+    assert ds_ratio.obj_longest_side == 300
+
+    # Explicit int pixel value
+    ds_int = DrawManipulatedOutline(canvas_size=(400, 400), obj_longest_side=250)
+    assert ds_int.obj_longest_side == 250
+
+

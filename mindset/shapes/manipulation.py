@@ -15,13 +15,20 @@ class BaseDrawManipulatedObject(DrawStimuli):
 
     def __init__(
         self,
-        obj_longest_side=200,
-        linedrawing_input_folder="mindset/assets/linedrawings/cropped/",
+        obj_longest_side=None,
+        linedrawing_input_folder="mindset/assets/linedrawings/normal/",
         *args,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
-        self.obj_longest_side = obj_longest_side
+        min_dim = min(self.canvas_size)
+        if obj_longest_side is None:
+            self.obj_longest_side = int(round(min_dim * 0.9))
+        elif isinstance(obj_longest_side, float) and 0.0 < obj_longest_side < 1.0:
+            self.obj_longest_side = int(round(min_dim * obj_longest_side))
+        else:
+            self.obj_longest_side = int(round(obj_longest_side))
+
         self.linedrawing_input_folder = Path(linedrawing_input_folder)
         self._asset_contour_cache = {}
 
