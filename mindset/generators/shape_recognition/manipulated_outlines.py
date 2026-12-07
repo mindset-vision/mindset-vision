@@ -13,6 +13,19 @@ from mindset.generators._base import GeneratorConfig, generator, register
 from mindset.shapes.manipulation import BaseDrawManipulatedObject
 from mindset.utils import to_list
 
+VALID_OUTLINE_MODES = (
+    "solid",
+    "dotted",
+    "dashed",
+    "oriented_lines",
+    "oriented_shapes",
+    "asset_shape",
+    "text",
+    "letters",
+    "random",
+    "none",
+)
+
 
 class DrawManipulatedOutline(BaseDrawManipulatedObject):
     """Draws object outline manipulations using PyCairo and Shapely."""
@@ -36,6 +49,12 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
     ):
         super().__init__(*args, **kwargs)
 
+        if outline_mode not in VALID_OUTLINE_MODES:
+            raise ValueError(
+                f"Unrecognized outline_mode {outline_mode!r}. "
+                f"Valid modes are: {', '.join(VALID_OUTLINE_MODES)}."
+            )
+
         self.outline_mode = outline_mode
         self.outline_color = outline_color
         self.outline_scale = float(outline_scale)
@@ -53,6 +72,12 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
             if self.outline_asset_image:
                 self.random_modes.append("asset_shape")
         else:
+            invalid_random = [m for m in random_modes if m not in VALID_OUTLINE_MODES]
+            if invalid_random:
+                raise ValueError(
+                    f"Unrecognized outline_mode value(s) in random_modes: {invalid_random}. "
+                    f"Valid modes are: {', '.join(VALID_OUTLINE_MODES)}."
+                )
             self.random_modes = list(random_modes)
 
     def _render_interior(self, ctx, outer_polygons):
@@ -138,13 +163,13 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
         ctx.set_source_rgb(out_r, out_g, out_b)
 
         if self.outline_mode == "solid":
-            ctx.set_line_width(max(0.5, self.outline_scale))
+            ctx.set_line_width(min(1.0, self.outline_scale / 2.0))
             for ls in linestrings:
                 self._draw_path_to_cairo(ctx, ls)
                 ctx.stroke()
 
         elif self.outline_mode == "dashed":
-            ctx.set_line_width(max(0.5, self.outline_scale))
+            ctx.set_line_width(1.0)
             dash_len = max(1.0, self.outline_scale)
             dash_gap = max(1.0, self.outline_distance)
             ctx.set_dash([dash_len, dash_gap])
@@ -177,7 +202,7 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
 
         else:
             # Single element type outline (dotted, oriented_lines, oriented_shapes, asset_shape, text)
-            step = max(1.0, self.outline_distance)
+            step = max(1.0, self.outline_distance + self.outline_scale)
             asset_contour = self.load_asset_vector_contour(self.outline_asset_image)
 
             for ls in linestrings:
@@ -231,30 +256,16 @@ class ManipulatedOutlinesConfig(GeneratorConfig):
         default=None,
         metadata={"label": "input folder with line drawings / images"},
     )
-    object_longest_side: int = field(
-        default=200,
+    object_longest_side: int | float | None = field(
+        default=None,
         metadata={
-            "min": 50,
-            "max": 500,
-            "step": 10,
-            "label": "object longest side (px)",
+            "label": "object longest side in px (int) or ratio of canvas (float in (0.0, 1.0))",
         },
     )
     outline_mode: list = field(
         default_factory=lambda: ["dotted"],
         metadata={
-            "choices": [
-                "solid",
-                "dotted",
-                "dashed",
-                "oriented_lines",
-                "oriented_shapes",
-                "asset_shape",
-                "text",
-                "letters",
-                "random",
-                "none",
-            ],
+            "choices": list(VALID_OUTLINE_MODES),
             "label": "outline manipulation mode options",
         },
     )
@@ -300,6 +311,14 @@ class ManipulatedOutlinesConfig(GeneratorConfig):
         metadata={"label": "output folder"},
     )
 
+    def __post_init__(self):
+        invalid = [m for m in to_list(self.outline_mode) if m not in VALID_OUTLINE_MODES]
+        if invalid:
+            raise ValueError(
+                f"Unrecognized outline_mode value(s): {invalid}. "
+                f"Valid modes are: {', '.join(VALID_OUTLINE_MODES)}."
+            )
+
 
 @register("manipulated_outlines", "shape_recognition")
 @generator(ManipulatedOutlinesConfig)
@@ -310,7 +329,7 @@ def generate_all(config: ManipulatedOutlinesConfig):
     if config.linedrawing_input_folder is None:
         import mindset
         ROOT = Path(mindset.__file__).parent
-        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "cropped"
+        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "normal"
     else:
         linedrawing_input_folder = Path(config.linedrawing_input_folder)
 

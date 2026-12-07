@@ -245,13 +245,10 @@ class ManipulatedTexturesConfig(GeneratorConfig):
         default=None,
         metadata={"label": "input folder with line drawings / images"},
     )
-    object_longest_side: int = field(
-        default=200,
+    object_longest_side: int | float | None = field(
+        default=None,
         metadata={
-            "min": 50,
-            "max": 500,
-            "step": 10,
-            "label": "object longest side (px)",
+            "label": "object longest side in px (int) or ratio of canvas (float in (0.0, 1.0))",
         },
     )
     target_region: list = field(
@@ -322,7 +319,7 @@ def generate_all(config: ManipulatedTexturesConfig):
     if config.linedrawing_input_folder is None:
         import mindset
         ROOT = Path(mindset.__file__).parent
-        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "cropped"
+        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "normal"
     else:
         linedrawing_input_folder = Path(config.linedrawing_input_folder)
 
