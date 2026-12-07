@@ -13,6 +13,19 @@ from mindset.generators._base import GeneratorConfig, generator, register
 from mindset.shapes.manipulation import BaseDrawManipulatedObject
 from mindset.utils import to_list
 
+VALID_OUTLINE_MODES = (
+    "solid",
+    "dotted",
+    "dashed",
+    "oriented_lines",
+    "oriented_shapes",
+    "asset_shape",
+    "text",
+    "letters",
+    "random",
+    "none",
+)
+
 
 class DrawManipulatedOutline(BaseDrawManipulatedObject):
     """Draws object outline manipulations using PyCairo and Shapely."""
@@ -36,6 +49,12 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
     ):
         super().__init__(*args, **kwargs)
 
+        if outline_mode not in VALID_OUTLINE_MODES:
+            raise ValueError(
+                f"Unrecognized outline_mode {outline_mode!r}. "
+                f"Valid modes are: {', '.join(VALID_OUTLINE_MODES)}."
+            )
+
         self.outline_mode = outline_mode
         self.outline_color = outline_color
         self.outline_scale = float(outline_scale)
@@ -53,6 +72,12 @@ class DrawManipulatedOutline(BaseDrawManipulatedObject):
             if self.outline_asset_image:
                 self.random_modes.append("asset_shape")
         else:
+            invalid_random = [m for m in random_modes if m not in VALID_OUTLINE_MODES]
+            if invalid_random:
+                raise ValueError(
+                    f"Unrecognized outline_mode value(s) in random_modes: {invalid_random}. "
+                    f"Valid modes are: {', '.join(VALID_OUTLINE_MODES)}."
+                )
             self.random_modes = list(random_modes)
 
     def _render_interior(self, ctx, outer_polygons):
@@ -240,18 +265,7 @@ class ManipulatedOutlinesConfig(GeneratorConfig):
     outline_mode: list = field(
         default_factory=lambda: ["dotted"],
         metadata={
-            "choices": [
-                "solid",
-                "dotted",
-                "dashed",
-                "oriented_lines",
-                "oriented_shapes",
-                "asset_shape",
-                "text",
-                "letters",
-                "random",
-                "none",
-            ],
+            "choices": list(VALID_OUTLINE_MODES),
             "label": "outline manipulation mode options",
         },
     )
@@ -296,6 +310,14 @@ class ManipulatedOutlinesConfig(GeneratorConfig):
         default="data/shape_recognition/manipulated_outlines",
         metadata={"label": "output folder"},
     )
+
+    def __post_init__(self):
+        invalid = [m for m in to_list(self.outline_mode) if m not in VALID_OUTLINE_MODES]
+        if invalid:
+            raise ValueError(
+                f"Unrecognized outline_mode value(s): {invalid}. "
+                f"Valid modes are: {', '.join(VALID_OUTLINE_MODES)}."
+            )
 
 
 @register("manipulated_outlines", "shape_recognition")

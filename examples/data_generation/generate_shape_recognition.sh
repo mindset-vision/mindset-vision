@@ -11,7 +11,7 @@ uv run mindset generate manipulated_outlines \
 # example: similarly, we can create the segmented line-drawings dataset
 uv run mindset generate manipulated_outlines \
   --canvas-size 1024 1024 \
-  --outline-mode solid segmented \
+  --outline-mode solid dashed \
   --outline-distance 5 10 15 20 \
   --outline-scale 5 10 15 \
   --output-folder data/datasets/shape_recognition/segmented

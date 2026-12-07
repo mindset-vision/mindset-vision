@@ -170,3 +170,41 @@ def test_manipulated_outlines_canvas_scaling():
     assert ds_int.obj_longest_side == 250
 
 
+def test_manipulated_outlines_mode_validation(tmp_path):
+    """verify dashed outlines render and unrecognized outline modes raise ValueError."""
+    import numpy as np
+    import pytest
+    import mindset
+    from mindset.generators.shape_recognition.manipulated_outlines import (
+        DrawManipulatedOutline,
+        ManipulatedOutlinesConfig,
+        generate_all,
+    )
+
+    sample_img = next(
+        (Path(mindset.__file__).parent / "assets" / "linedrawings" / "normal").rglob("*.png")
+    )
+    ds = DrawManipulatedOutline(
+        canvas_size=(256, 256),
+        background=(0, 0, 0),
+        outline_mode="dashed",
+        outline_scale=8.0,
+        outline_distance=8.0,
+        fill_interior=False,
+    )
+    arr = np.array(ds.generate_image(sample_img))
+    assert np.any(arr[:, :, :3] != 0)
+
+    with pytest.raises(ValueError, match="Unrecognized outline_mode"):
+        DrawManipulatedOutline(outline_mode="segmented")
+
+    with pytest.raises(ValueError, match="Unrecognized outline_mode"):
+        ManipulatedOutlinesConfig(outline_mode=["solid", "segmented"])
+
+    out = tmp_path / "invalid-outline-mode"
+    with pytest.raises(ValueError, match="Unrecognized outline_mode"):
+        generate_all(outline_mode=["solid", "segmented"], output_folder=str(out))
+    assert not out.exists()
+
+
+
