@@ -21,6 +21,8 @@ class DrawCompositeTexture:
         bg_kwargs = bg_params.copy()
 
         fg_kwargs["target_region"] = "foreground"
+        # leave the foreground layer transparent outside the texture so the background layer shows through
+        fg_kwargs["transparent_background"] = True
         bg_kwargs["target_region"] = "background"
 
         self.ds_fg = DrawManipulatedTexture(**fg_kwargs)
@@ -46,13 +48,10 @@ class CompositeTexturesConfig(GeneratorConfig):
         default=None,
         metadata={"label": "input folder with line drawings / images"},
     )
-    object_longest_side: int = field(
-        default=200,
+    object_longest_side: int | float | None = field(
+        default=None,
         metadata={
-            "min": 50,
-            "max": 500,
-            "step": 10,
-            "label": "object longest side (px)",
+            "label": "object longest side in px (int) or ratio of canvas (float in (0.0, 1.0))",
         },
     )
     # Foreground Texture Controls
@@ -78,7 +77,7 @@ class CompositeTexturesConfig(GeneratorConfig):
         metadata={"label": "foreground texture color (RGB)"},
     )
     fg_texture_spacing: list = field(
-        default_factory=lambda: [10],
+        default_factory=lambda: [16],
         metadata={"label": "foreground texture line spacing options"},
     )
     fg_texture_scale: list = field(
@@ -163,7 +162,7 @@ def generate_all(config: CompositeTexturesConfig):
     if config.linedrawing_input_folder is None:
         import mindset
         ROOT = Path(mindset.__file__).parent
-        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "cropped"
+        linedrawing_input_folder = ROOT / "assets" / "linedrawings" / "normal"
     else:
         linedrawing_input_folder = Path(config.linedrawing_input_folder)
 
