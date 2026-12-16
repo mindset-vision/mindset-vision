@@ -13,17 +13,17 @@ def test_package_imports():
 
 
 def test_generator_registry():
-    """verify all 37 generators register via auto-discovery."""
+    """verify all 38 generators register via auto-discovery."""
     from mindset.cli import _load_registry
     from mindset.generators import list_generators
 
     registry = _load_registry()
-    assert len(registry) == 37
+    assert len(registry) == 38
 
     cats = list_generators()
     assert len(cats["visual_illusions"]) == 10
     assert len(cats["low_mid_vision"]) == 10
-    assert len(cats["shape_recognition"]) == 17
+    assert len(cats["shape_recognition"]) == 18
 
 
 def test_generate_composite_textures(tmp_path):
@@ -205,4 +205,60 @@ def test_thatcher_face_annotation_paths(tmp_path, monkeypatch):
             assert path == Path(row["Condition"]) / f"{name}.png"
             with Image.open(out / path) as image:
                 assert image.getpixel((0, 0)) == colors[name]
+
+
+def test_manipulated_outlines_canvas_scaling():
+    """verify shapes scale with canvas size by default, by ratio, or by explicit int."""
+    from mindset.generators.shape_recognition.manipulated_outlines import DrawManipulatedOutline
+
+    # Default None -> 0.9 ratio
+    ds_default = DrawManipulatedOutline(canvas_size=(400, 400))
+    assert ds_default.obj_longest_side == 360
+
+    # Float ratio in (0.0, 1.0)
+    ds_ratio = DrawManipulatedOutline(canvas_size=(400, 400), obj_longest_side=0.75)
+    assert ds_ratio.obj_longest_side == 300
+
+    # Explicit int pixel value
+    ds_int = DrawManipulatedOutline(canvas_size=(400, 400), obj_longest_side=250)
+    assert ds_int.obj_longest_side == 250
+
+
+def test_manipulated_outlines_mode_validation(tmp_path):
+    """verify dashed outlines render and unrecognized outline modes raise ValueError."""
+    import numpy as np
+    import pytest
+    import mindset
+    from mindset.generators.shape_recognition.manipulated_outlines import (
+        DrawManipulatedOutline,
+        ManipulatedOutlinesConfig,
+        generate_all,
+    )
+
+    sample_img = next(
+        (Path(mindset.__file__).parent / "assets" / "linedrawings" / "normal").rglob("*.png")
+    )
+    ds = DrawManipulatedOutline(
+        canvas_size=(256, 256),
+        background=(0, 0, 0),
+        outline_mode="dashed",
+        outline_scale=8.0,
+        outline_distance=8.0,
+        fill_interior=False,
+    )
+    arr = np.array(ds.generate_image(sample_img))
+    assert np.any(arr[:, :, :3] != 0)
+
+    with pytest.raises(ValueError, match="Unrecognized outline_mode"):
+        DrawManipulatedOutline(outline_mode="segmented")
+
+    with pytest.raises(ValueError, match="Unrecognized outline_mode"):
+        ManipulatedOutlinesConfig(outline_mode=["solid", "segmented"])
+
+    out = tmp_path / "invalid-outline-mode"
+    with pytest.raises(ValueError, match="Unrecognized outline_mode"):
+        generate_all(outline_mode=["solid", "segmented"], output_folder=str(out))
+    assert not out.exists()
+
+
 
