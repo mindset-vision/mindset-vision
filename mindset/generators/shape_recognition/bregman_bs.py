@@ -5,6 +5,10 @@ across each letter and runs between the letters. each layout gives three images:
 'occluded' (the film in black), 'parts' (the film in the paper colour, leaving only the
 fragments) and 'clean' (no film). the letters are stored outlines, the B fitted to the
 figure in bregman (1981), printed with a halftone screen sampled from the same scan.
+
+for training, --clean-only --random-layout places one to six copies anywhere they fit.
+each letter gets the same shuffled counts, one of each per six images. for n copies,
+draw one rotation per equal interval of the original range and shuffle their order.
 """
 
 import csv
@@ -29,8 +33,9 @@ LETTERS = "BERPOX"
 SIDE = 512  # the frame the method was calibrated on
 SEED_STRIDE = 100_000  # layout k uses seed + stride * k; attempts add at most 23207
 MAX_INK_ATTEMPTS = 24  # attempt i uses layout seed + i // 4 and ink seed + 1009 * i
-MAX_LAYOUT_ATTEMPTS = 40  # clean-only: attempt i uses layout seed + i
+MAX_LAYOUT_ATTEMPTS = 40
 FRAME_MARGIN = 12
+CLEARANCE = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
 
 # layout and cuts
 HOME = np.array(
@@ -223,12 +228,11 @@ def place(ink, seed, centers, angles):
     """jitter each letter until it is 7 px from the others and 12 px from the frame."""
     rng = np.random.default_rng(seed)
     height, width = ink.shape
-    clearance = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     envelope = filled_outline(ink)
     exclusion = np.zeros((SIDE, SIDE), np.uint8)
     poses = []
     for point, angle in zip(SIDE * centers, angles, strict=True):
-        blocked = np.asarray(cv2.dilate(exclusion, clearance), dtype=np.uint8)
+        blocked = np.asarray(cv2.dilate(exclusion, CLEARANCE), dtype=np.uint8)
         for attempt in range(450):
             jitter = 0.095 if attempt >= 150 else 0.052
             cx, cy = point + rng.uniform(-jitter * SIDE, jitter * SIDE, size=2)
@@ -251,7 +255,7 @@ def place(ink, seed, centers, angles):
 
 
 def layout(ink, seed):
-    """six poses: the home layout scaled to the packing, rotations spread evenly."""
+    """six poses: the home layout scaled to the packing, rotations with a fixed span."""
     rng = np.random.default_rng(np.random.SeedSequence([seed, 0]))
     for k in range(44):
         home = HOME if k < 20 else FALLBACK_HOME
@@ -821,6 +825,45 @@ def sample_clean(letter, seed):
     raise RuntimeError(f"no layout for seed {seed} in {MAX_LAYOUT_ATTEMPTS} attempts")
 
 
+def valid_positions(occupied, outline):
+    """Return the top-left pixel (row, column) of every legal placement."""
+    inner = slice(FRAME_MARGIN, -FRAME_MARGIN)
+    blocked = cv2.dilate(occupied, CLEARANCE)[inner, inner]
+    # Binary correlation counts overlapping pixels, up to floating-point error.
+    overlap = cv2.matchTemplate(blocked, outline, cv2.TM_CCORR)
+    return np.argwhere(overlap < 0.5) + FRAME_MARGIN
+
+
+def sample_random_clean(letter, seed, count):
+    """Draw uniformly among legal positions. If stuck, retry the same count and angles."""
+    rng = np.random.default_rng(seed)
+    origin = np.full(2, SIDE // 2)
+    # Cover the range without fixing the extreme angles or forbidding close pairs.
+    fractions = (np.arange(count) + rng.random(count)) / count
+    angles = (fractions - 0.5) * ROTATION_SPREAD
+    rng.shuffle(angles)
+    glyphs = [letter.raster(origin, a, (SIDE, SIDE)) for a in angles]
+    for _ in range(MAX_LAYOUT_ATTEMPTS):
+        occupied = np.zeros((SIDE, SIDE), np.uint8)
+        masks = np.zeros((count, SIDE, SIDE), np.uint8)
+        centers = []
+        for glyph, mask in zip(glyphs, masks, strict=True):
+            x, y, w, h = cv2.boundingRect(glyph)
+            tile = glyph[y : y + h, x : x + w]
+            outline = filled_outline(tile)
+            positions = valid_positions(occupied, outline)
+            if not positions.size:
+                break
+            top, left = positions[rng.integers(len(positions))]
+            region = np.s_[top : top + h, left : left + w]
+            occupied[region] |= outline
+            mask[region] = tile
+            centers.append(origin + (left - x, top - y))
+        else:
+            return Sample(seed, np.array(centers), angles, masks)
+    raise RuntimeError(f"could not place {count} letters for seed {seed}")
+
+
 def clean_print(screen, support):
     """print with the scanned halftone and a soft, subpixel-sampled outline."""
     inner = cv2.distanceTransform(support, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
@@ -875,7 +918,7 @@ def pieces_per_letter(masks, ink):
     return pieces
 
 
-def annotation(sample):
+def annotation(sample, *, random_layout=False):
     centroids = []
     for m in sample.masks:
         mom = cv2.moments(m, binaryImage=True)
@@ -888,8 +931,8 @@ def annotation(sample):
         for j in range(i + 1, n)
     ]
     row = {
-        "ObjectSpread": round(PACKING, 4),
-        "MeanObjectDistance": round(float(np.mean(gaps)), 2),
+        "ObjectSpread": "" if random_layout else round(PACKING, 4),
+        "MeanObjectDistance": round(float(np.mean(gaps)), 2) if gaps else "",
         "NumObjects": n,
         "ObjectPositions": json.dumps(
             [[round(float(x), 2), round(float(y), 2)] for x, y in sample.centers]
@@ -953,8 +996,14 @@ class BregmanBsConfig(GeneratorConfig):
         default="data/shape_recognition/bregman_bs",
         metadata={"label": "output folder"},
     )
+    random_layout: bool = field(
+        default=False,
+        metadata={"label": "random positions and 1 to 6 copies (clean only)"},
+    )
 
     def __post_init__(self):
+        if self.random_layout and not self.clean_only:
+            raise ValueError("random_layout requires clean_only=True")
         self.letters = str(self.letters).upper()
         if (
             not self.letters
@@ -984,6 +1033,14 @@ def generate_all(config: BregmanBsConfig):
     letters, screen = load_assets()
     sample = sample_clean if config.clean_only else sample_inked
     conditions = ("clean",) if config.clean_only else CONDITIONS
+    counts = None
+    if config.random_layout:
+        # Share the count schedule across letters, independently of placement retries.
+        rng = np.random.default_rng([config.seed, 1])
+        sizes = np.arange(1, len(HOME) + 1)
+        counts = np.concatenate(
+            [rng.permutation(sizes) for _ in range(0, config.num_samples, len(sizes))]
+        )
 
     with open(output_folder / "annotation.csv", "w", newline="") as annfile:
         writer = csv.DictWriter(annfile, fieldnames=COLUMNS, restval="")
@@ -991,16 +1048,22 @@ def generate_all(config: BregmanBsConfig):
 
         for index, char in enumerate(config.letters):
             for k in tqdm(range(config.num_samples), desc=f"letter {char}"):
-                s = sample(letters[char], config.seed + SEED_STRIDE * k)
+                seed = config.seed + SEED_STRIDE * k
+                if counts is not None:
+                    s = sample_random_clean(letters[char], seed, counts[k])
+                    layout_tag = f"count{counts[k]}"
+                else:
+                    s = sample(letters[char], seed)
+                    layout_tag = f"spread{PACKING:.2f}"
                 images = render(screen, s)
                 pair_id = index * config.num_samples + k
-                stem = f"pair_{pair_id:04d}_char_{char}_spread{PACKING:.2f}"
+                stem = f"pair_{pair_id:04d}_char_{char}_{layout_tag}"
                 common = {
                     "PairID": pair_id,
                     "Character": char,
                     "BackgroundColor": str(config.background_color),
                     "ObjectColor": "halftone",
-                    **annotation(s),
+                    **annotation(s, random_layout=config.random_layout),
                 }
                 for condition in conditions:
                     name = f"{stem}_{condition}.png"
